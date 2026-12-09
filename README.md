@@ -1,12 +1,10 @@
-# FinServe — AI-Assisted Digital Loan Origination and Underwriting Platform
+# FinServe — Digital Loan Origination & Underwriting Platform
 
-FinServe is a full-stack **MERN (MongoDB, Express.js, React, Node.js)** digital lending and underwriting platform. It automates the loan origination lifecycle—from borrower registration and application submission with document verification to AI-assisted risk assessment and administrative underwriting workflows.
-
-> **Status:** Local Development Mode (Not deployed to cloud infrastructure at this stage).
+FinServe is a full-stack digital lending and underwriting platform powered by **Java 17, Spring Boot, Spring MVC, Spring Security, and stateless JWT authentication**, paired with a **React + Vite** frontend and **MySQL** persistence (with an H2 standalone local/test profile).
 
 ---
 
-## 🌟 Architecture & Tech Stack
+## Architecture & Tech Stack
 
 ```
 Borrower / Admin Browser
@@ -14,173 +12,122 @@ Borrower / Admin Browser
            ▼
  React + Vite Frontend (Port 5173)
            │
-           │  (REST API calls / Proxied via Vite)
+           │  (REST API calls / Proxied via Vite with Bearer JWT)
            ▼
- Express.js Backend (Port 8080)
-   ├── JWT Auth & Role-Based Access Control
-   ├── Document Verification Engine (Deterministic 5% Tolerance)
-   ├── Policy RAG (In-Memory 1536-dim Cosine Similarity Search)
-   └── OpenAI Underwriting Agent (with Deterministic Mock Fallback)
+ Spring Boot Backend (Port 8080)
+   ├── Spring Security (Stateless JWT Filter, BCrypt, RBAC: USER / ADMIN)
+   ├── Spring MVC Controllers & Validation
+   ├── Document Verification Engine (Deterministic 5% Income Tolerance)
+   ├── Policy RAG (In-Memory 1536-dim Cosine Similarity over 14 Chunks)
+   └── AI Underwriting Agent (OpenAI gpt-4o-mini + Deterministic Fallback)
            │
            ▼
- MongoDB 7.0+ (Port 27018 / 27017 via Prisma ORM)
+ MySQL 8 (Spring Data JPA / Hibernate) — or H2 (local / test profile)
 ```
 
 | Layer | Technology | Details |
 |---|---|---|
-| **Frontend** | React 18, Vite, React Router, Axios | Dark glassmorphic design system (`index.css`), real-time status badges, underwriting queue |
-| **Backend** | Node.js (v22+), Express.js (ES Modules) | Clean layered architecture (Routes, Controllers, Services, Middleware) |
-| **Database & ORM** | MongoDB with Prisma ORM | Relational models (`User`, `LoanApplication`, `Document`, `VerificationResult`, `UnderwritingResult`, `AuditEvent`) |
-| **Authentication** | BCrypt.js + JSON Web Tokens (JWT) | Role-Based Access Control (`USER`, `ADMIN`), borrower data isolation |
-| **Document Processing** | Multer + Deterministic Rule Engine | 10MB upload limit, PDF/image validation, 5% income tolerance matching |
-| **AI Underwriting** | OpenAI API (`gpt-4o-mini`) + Policy RAG | Cosine similarity retrieval over 14 markdown policy chunks with simulated fallback |
+| **Backend** | Java 17, Spring Boot 3.2, Spring MVC | Layered architecture (`controller`, `service`, `repository`, `security`, `model`, `dto`, `exception`) |
+| **Security & Auth** | Spring Security, JJWT (HS256), BCrypt | Stateless `JwtAuthenticationFilter`, BCrypt password hashing, RBAC across `USER` (borrower) & `ADMIN` |
+| **Database & ORM** | MySQL 8 / Spring Data JPA (H2 for tests) | Entities: `User`, `LoanApplication`, `Document`, `VerificationResult`, `UnderwritingResult`, `AuditEvent` |
+| **Document Verification** | Spring Multipart + Rule Engine | 10MB limit, PDF/PNG/JPG validation, $\pm 5\%$ income tolerance matching |
+| **AI Underwriting** | OpenAI API (`gpt-4o-mini`) + Policy RAG | Top-3 cosine similarity retrieval over 14 policy chunks with deterministic fallback |
+| **Rate Limiting & Ops** | Bucket4j, Spring Boot Actuator, Micrometer | 10 req/min rate limit on underwriting analysis, Prometheus metrics |
+| **Frontend** | React 18, Vite, React Router, Axios | Dark glassmorphic UI, borrower dashboard, admin underwriting queue |
 
 ---
 
-## 🚀 Key Features
+## Key Features
 
-### 1. 🧑‍💼 Borrower Experience
-* **Account Management:** Self-service registration and login secured with BCrypt password hashing and signed JWT tokens.
-* **Loan Application Submission:** Captures loan amount, tenure, monthly income, expenses, existing EMIs, credit score, and employment details.
-* **Document Ingestion:** Upload Salary Slips and Employment Proof documents (`.pdf`, `.png`, `.jpg`, `.jpeg`).
-* **Live Status Tracking:** Real-time visibility into application progress (`PENDING`, `UNDER_REVIEW`, `AI_RECOMMENDED`, `APPROVED`, `REJECTED`, `INFO_REQUESTED`).
+### 1. Borrower Lifecycle & Application Tracking
+- **Account Management:** Self-service borrower registration and login with BCrypt password hashing and signed stateless JWT tokens.
+- **Loan Origination:** Captures loan amount, tenure, monthly income, expenses, existing EMIs, existing loan count, credit score, and employment details.
+- **Document Ingestion & Verification:** Uploads Salary Slips and Employment Proof (`.pdf`, `.png`, `.jpg`, `.jpeg`) and verifies extracted values deterministically with a $\pm 5\%$ income tolerance (`MATCH`, `MISMATCH`, `NOT_FOUND`).
+- **Tracked Application Statuses:** `PENDING`, `UNDER_REVIEW`, `AI_RECOMMENDED`, `PENDING_HUMAN_REVIEW`, `INFO_REQUESTED`, `APPROVED`, `REJECTED`.
 
-### 2. 📄 Automated Document Verification
-* Deterministically evaluates extracted document data against declared loan details in JavaScript.
-* **Income Tolerance Match:** Configured to $\pm 5\%$ tolerance:
-  $$\text{Tolerance} = \text{declared} \times 0.05$$
-  $$\text{Match} \iff |\text{declared} - \text{extracted}| \le \text{Tolerance}$$
-* Flags documents with `MATCH`, `MISMATCH`, or `NOT_FOUND` on individual fields (Income, Employee Name, Employment Status).
-
-### 3. 🤖 AI-Assisted Underwriting & Policy RAG
-* **Policy Knowledge Base:** Ingests lending guidelines (`dti-policy.md`, `income-requirements.md`, `credit-score.md`, `manual-review.md`) into 14 vector chunks.
-* **Top-3 Semantic Search:** In-memory vector store computing cosine similarity over 1536-dimensional embeddings.
-* **Deterministic Financial Ratios:**
-  * Estimated monthly EMI calculated at 12% p.a.
-  * Debt-to-Income (DTI) ratio evaluated against a 45% ceiling.
-* **Structured Output Schema:** Returns recommendation (`APPROVE`, `REVIEW`, `REJECT`), risk level (`LOW`, `MEDIUM`, `HIGH`), confidence score, and key rationale.
-* **Deterministic Mock Fallback:** When `OPENAI_API_KEY` is not provided, the local smart mock analyzes the exact same rules with zero external dependencies.
-* **Non-Autonomous Guardrail:** The AI is strictly an underwriting assistant; it **never** directly approves or rejects loans.
-* **Mandatory Override Auditing:** Admins overriding the AI's recommendation must provide an explicit justification that persists to the audit trail.
-
-### 4. 👨‍💼 Administrator Underwriting Queue
-* Filterable administrative queue with summary statistics (Total, Pending, Approved, Rejected).
-* Deep-dive review page with borrower financials, document verification tables, and the interactive AI assessment panel.
-* Complete immutable audit timeline for every application event.
+### 2. Financial Ratios & AI-Assisted Underwriting (with Deterministic Fallback)
+- **EMI & DTI Rules:** Calculates proposed monthly EMI at **12% p.a.** reducing balance and evaluates total Debt-to-Income (DTI) ratio against a **45% ceiling**.
+- **Top-3 Policy RAG:** Ingests `dti-policy.md`, `income-requirements.md`, `credit-score.md`, and `manual-review.md` into **14 vector chunks** (1536-dimensional embeddings) and retrieves the top-3 policy sections via cosine similarity.
+- **OpenAI + Deterministic Fallback:** Calls OpenAI `gpt-4o-mini` when `OPENAI_API_KEY` is configured; automatically falls back to the deterministic policy engine when no API key is set or if OpenAI is unreachable.
+- **Non-Autonomous Guardrail & Override Auditing:** AI never directly approves or rejects loans (`AI_RECOMMENDED` / `PENDING_HUMAN_REVIEW`). Admins overriding an AI recommendation must supply an explicit justification, persisted to an immutable `audit_events` trail.
 
 ---
 
-## 💻 Local Setup & Development
+## Local Setup & Development
 
 ### Prerequisites
-* **Node.js** v18+ (tested on Node v22)
-* **npm** v9+
-* **MongoDB** (running locally)
+- **Java 17+**
+- **Maven 3.9+**
+- **Node.js 18+** (for `finserve-frontend`)
+- **MySQL 8** (optional if using the standalone `local` H2 profile)
 
----
+### 1. Start the Spring Boot Backend
 
-### Step 1: Clone the Repository
+**Option A: Standalone Local Mode (H2 in-memory database, zero external DB setup):**
 ```bash
-git clone https://github.com/AryaKadam50/finserve.git
-cd finserve
+cd finserve-backend
+mvn spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
----
-
-### Step 2: Configure & Start MongoDB
-Prisma requires MongoDB to run with replica set support enabled (for atomic transactions):
-
+**Option B: With MySQL (or Docker Compose):**
 ```bash
-# Start MongoDB with replica set rs0 on port 27018
-mkdir -p /tmp/mongo_data
-mongod --dbpath /tmp/mongo_data --port 27018 --replSet rs0 --bind_ip 127.0.0.1 --fork --logpath /tmp/mongo_data/mongo.log
-
-# Initialize the replica set (only needed once)
-node -e "
-import('mongodb').then(async ({ MongoClient }) => {
-  const client = new MongoClient('mongodb://127.0.0.1:27018/?directConnection=true');
-  await client.connect();
-  try { await client.db('admin').command({ replSetInitiate: {} }); } catch(e){}
-  await client.close();
-});"
+# Ensure MySQL is running on localhost:3306 (or run `docker compose up -d db`)
+cd finserve-backend
+mvn spring-boot:run
 ```
 
----
+The backend runs on **`http://localhost:8080`**, ingests all **14 policy chunks** into vector memory on startup, and seeds the default Admin account (`admin@finserve.com` / `admin123`).
 
-### Step 3: Setup the Backend
-```bash
-cd backend
-npm install
-
-# Push Prisma schema to your MongoDB database
-npx prisma generate
-npx prisma db push
-
-# Start the Express server
-npm run dev
-```
-* The backend will run on **`http://localhost:8080`**.
-* It automatically ingests all 14 policy chunks into vector memory on startup.
-* It auto-bootstraps the default Administrator account (`admin@finserve.com` / `admin123`).
-
----
-
-### Step 4: Setup the Frontend
-In a new terminal window:
+### 2. Start the Frontend
 ```bash
 cd finserve-frontend
 npm install
 npm run dev
 ```
-* The frontend will start on **`http://localhost:5173`**.
-* API requests (`/api/*`) are automatically proxied to port `8080`.
+The frontend runs on **`http://localhost:5173`** and proxies `/api/*` requests to `http://localhost:8080`.
 
 ---
 
-## 🔑 Default Credentials
+## Running Automated Tests & Postman
 
-| Role | Email | Password | Access |
-|---|---|---|---|
-| **Administrator** | `admin@finserve.com` | `admin123` | Underwriting Queue, AI Review, Approval/Rejection, Audit Timeline |
-| **Borrower** | *Create via Register page* | *Your password* | Loan Application, Document Uploads, Status Tracking |
-
----
-
-## 🧪 Running Automated Tests
-
-Run the backend unit test suite (verifying financial EMI math, document extraction rules, RAG similarity search, and AI mock logic):
+Run the JUnit 5 & Spring Boot MockMvc test suite (covering JWT auth, RBAC, EMI math at 12% p.a., 5% income tolerance verification, 14-chunk RAG cosine search, deterministic underwriting fallback, and immutable audit trail):
 
 ```bash
-cd backend
-npm test
+cd finserve-backend
+mvn test
 ```
+
+Import [`postman/FinServe.postman_collection.json`](postman/FinServe.postman_collection.json) into Postman to test all REST endpoints with automatic Bearer JWT token capture.
 
 ---
 
-## 📂 Project Structure
+## Project Structure
 
 ```
 finserve/
-├── backend/
-│   ├── prisma/
-│   │   └── schema.prisma        # Database models & relationships
-│   ├── src/
-│   │   ├── app.js               # Express application configuration
-│   │   ├── server.js            # Entry point & bootstrap logic
-│   │   ├── config/              # Prisma client singleton
-│   │   ├── controllers/         # HTTP request handlers
-│   │   ├── middleware/          # Auth, JWT, RBAC, Multer, Rate Limiting, Error Handling
-│   │   ├── policies/            # Markdown lending policies for RAG
-│   │   ├── routes/              # Express API routers
-│   │   ├── services/            # Core business logic, RAG, & AI Underwriting
-│   │   └── utils/               # Response helpers & serializers
-│   └── tests/                   # Native Node.js test suite
-├── finserve-frontend/
-│   ├── src/
-│   │   ├── components/          # Navbar, ProtectedRoute, StatusBadge
-│   │   ├── context/             # AuthContext (JWT management)
-│   │   ├── pages/               # Home, Register, Login, ApplyLoan, AdminDashboard, ApplicationReview
-│   │   └── services/api.js      # Axios client with JWT interceptor
-│   └── vite.config.js           # Vite dev server + proxy setup
+├── finserve-backend/
+│   ├── pom.xml
+│   └── src/
+│       ├── main/java/com/finserve/
+│       │   ├── config/          # SecurityConfig, CorsConfig, RateLimitingInterceptor, AdminSeeder
+│       │   ├── controller/      # UserController, LoanController, DocumentController, UnderwritingController, HealthController
+│       │   ├── dto/             # Request/Response DTOs and ApiResponse wrapper
+│       │   ├── exception/       # GlobalExceptionHandler & custom HTTP exceptions
+│       │   ├── model/           # JPA Entities (User, LoanApplication, Document, VerificationResult, UnderwritingResult, AuditEvent)
+│       │   ├── repository/      # Spring Data JPA repositories
+│       │   ├── security/        # JwtService, JwtAuthenticationFilter, FinServeUserPrincipal
+│       │   └── service/         # Business logic, VerificationService, RAG, OpenAI & Deterministic Underwriting
+│       ├── main/resources/
+│       │   ├── policies/        # 4 markdown policy documents (14 RAG chunks)
+│       │   ├── application.properties
+│       │   └── application-local.properties
+│       └── test/java/com/finserve/
+│           ├── security/        # JwtServiceTest
+│           ├── service/         # AgentToolsTest, VerificationServiceTest, DocumentServiceTest, PolicyRagTest, UnderwritingAgentServiceTest
+│           └── SecurityAndWorkflowIntegrationTest.java
+├── finserve-frontend/           # React 18 + Vite frontend
+├── postman/                     # Postman API collection
+├── docker-compose.yml
+├── schema.sql
 └── README.md
 ```
