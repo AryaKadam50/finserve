@@ -184,8 +184,3 @@ finserve/
 │   └── vite.config.js           # Vite dev server + proxy setup
 └── README.md
 ```
-
----
-
-## 📄 License
-This project is for educational and portfolio demonstration purposes.
